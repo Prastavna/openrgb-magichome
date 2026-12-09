@@ -23,7 +23,7 @@ class MagicHomeDevice;
 class OpenRGBMagicHomePlugin : public QObject, public OpenRGBPluginInterface
 {
     Q_OBJECT
-    Q_PLUGIN_METADATA(IID OpenRGBPluginInterface_IID)
+    Q_PLUGIN_METADATA(IID OpenRGBPluginInterface_IID FILE "plugin.json")
     Q_INTERFACES(OpenRGBPluginInterface)
 
 public:
@@ -60,6 +60,7 @@ private:
     void                PushColor();
     void                LoadConfiguration();
     void                SaveDefaultConfiguration();
+    void                RunSelfTest();
 
     OpenRGBPluginAPIInterface*  plugin_api      = nullptr;
     RGBControllerInterface*     rgb_controller  = nullptr;
@@ -69,5 +70,5 @@ private:
     std::string                 host            = "192.168.0.12";
     unsigned short              port            = 5577;
 
-    bool                        loaded_leds     = false;
+    bool                        self_test       = false;
 };

@@ -12,6 +12,7 @@
 #include "MagicHomeDevice.h"
 
 #include <QLabel>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <fstream>
@@ -97,6 +98,11 @@ void OpenRGBMagicHomePlugin::LoadConfiguration()
         {
             port = (unsigned short)config["port"].get<unsigned int>();
         }
+
+        if(config.contains("selftest") && config["selftest"].is_boolean())
+        {
+            self_test = config["selftest"].get<bool>();
+        }
     }
     catch(const std::exception& error)
     {
@@ -120,6 +126,7 @@ void OpenRGBMagicHomePlugin::SaveDefaultConfiguration()
 
         config["host"]  = host;
         config["port"]  = port;
+        config["selftest"] = false;
 
         std::ofstream stream(config_path.string());
         stream << config.dump(4) << std::endl;
@@ -226,6 +233,32 @@ void OpenRGBMagicHomePlugin::Load(OpenRGBPluginAPIInterface* plugin_api_ptr)
 
     layout->addWidget(new QLabel(QString("Controller: %1").arg(QString::fromStdString(device->GetLocation())), widget));
     layout->addWidget(new QLabel(QString("One RGB channel. Edit %1 in the OpenRGB configuration directory to change the address.").arg(CONFIG_FILENAME), widget));
+
+    /*-----------------------------------------------------*\
+    | Optional diagnostic, enabled by "selftest": true in   |
+    | the configuration file. Drives the registered device  |
+    | through the same path the user interface uses.        |
+    \*-----------------------------------------------------*/
+    if(self_test)
+    {
+        QTimer::singleShot(3000, this, [this]() { RunSelfTest(); });
+    }
+}
+
+void OpenRGBMagicHomePlugin::RunSelfTest()
+{
+    if(rgb_controller == nullptr)
+    {
+        return;
+    }
+
+    RGBColor colour = ToRGBColor(51, 0, 204);
+
+    rgb_controller->SetColor(0, colour);
+    rgb_controller->UpdateLEDs();
+
+    plugin_api->LogEntry(__FILE__, __LINE__, LOG_LEVEL_INFO,
+                         "Magic Home: self test pushed colour 0x%06X", (unsigned int)colour);
 }
 
 QWidget* OpenRGBMagicHomePlugin::GetWidget()

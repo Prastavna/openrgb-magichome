@@ -149,7 +149,7 @@ bool MagicHomeDevice::Connect()
     | Wake the controller. A module that was switched off   |
     | by its own app still accepts the power on packet.     |
     \*-----------------------------------------------------*/
-    const unsigned char power_on[4] = { 0x71, 0x23, 0x0F, 0x00 };
+    const unsigned char power_on[3] = { 0x71, 0x23, 0x0F };
     Send(power_on, sizeof(power_on));
 
     return(true);

@@ -57,6 +57,27 @@ configuration directory:
 Change `host` if the router gives the controller another address. Give the
 controller a DHCP reservation to keep the address stable.
 
+Set `"selftest": true` to run a one-shot diagnostic on the next start. After
+three seconds the plugin pushes a fixed colour through the same code path the
+user interface uses and writes the result to the OpenRGB log. Set it back to
+`false` afterwards.
+
+## Verify
+
+1. Start OpenRGB. `Magic Home RGB` appears in the device list.
+2. Select it, choose a colour in Direct mode. The bulb follows.
+3. OpenRGB log, file `OpenRGB_*.log` in the configuration directory, contains
+   `Magic Home: registered virtual device`.
+
+## Troubleshooting
+
+| Symptom | Cause |
+|---|---|
+| Device missing from the list | Plugin file not in `plugins`, or the Qt version differs from the OpenRGB build. Check the log for `does not have a MetaData field` or an undefined symbol. |
+| Colour does not change | Wrong `host`, or the controller is powered off. Test with `nc -z <host> 5577`; the port must be open. |
+| Colour changes then stops | Controls accept one TCP client at a time. Close phone apps that hold a session. |
+| Colour is slightly off | The controller scales values by its own brightness setting. |
+
 ## Limits
 
 - One RGB channel. Effects produce a single colour, not gradients.

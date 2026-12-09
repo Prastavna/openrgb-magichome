@@ -1,0 +1,9 @@
+{
+    "Commit": "",
+    "Description": "Zengge / Magic Home Wi-Fi RGB controller (TCP 5577)",
+    "Id": "org.openrgb.openrgbmagichomeplugin",
+    "Name": "Magic Home",
+    "OpenRGBPluginAPIVersion": 5,
+    "Url": "",
+    "VersionStr": "1.0.0"
+}
