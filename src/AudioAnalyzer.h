@@ -25,6 +25,8 @@ public:
     AudioAnalyzer(const std::string& source, float gain, ColorSink sink);
     ~AudioAnalyzer();
 
+    void                    SetGain(float new_gain);
+
     bool                    IsRunning();
     std::string             GetError();
 
@@ -33,7 +35,7 @@ private:
     void                    Process(const float* samples);
 
     std::string             source;
-    float                   gain;
+    std::atomic<float>      gain;
 
     ColorSink               sink;
 

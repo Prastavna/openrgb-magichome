@@ -90,6 +90,7 @@ private:
 
     QCheckBox*                  audio_check     = nullptr;
     QComboBox*                  audio_combo     = nullptr;
+    QTimer*                     save_timer      = nullptr;
 
     QPointer<QWidget>           widget;
     bool                        controls_embedded = false;

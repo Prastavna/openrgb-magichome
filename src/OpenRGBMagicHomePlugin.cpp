@@ -14,8 +14,10 @@
 #include <QApplication>
 #include <QGridLayout>
 #include <QGroupBox>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QPointer>
+#include <QSlider>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QTimer>
@@ -277,6 +279,12 @@ void OpenRGBMagicHomePlugin::Load(OpenRGBPluginAPIInterface* plugin_api_ptr)
                          "Magic Home: registered virtual device at %s, color order %s",
                          device->GetLocation().c_str(), color_order.c_str());
 
+    save_timer = new QTimer(this);
+    save_timer->setSingleShot(true);
+    save_timer->setInterval(400);
+
+    connect(save_timer, &QTimer::timeout, this, [this]() { SaveConfiguration(); });
+
     widget = BuildControls();
 
     if(audio_enabled)
@@ -357,10 +365,46 @@ QWidget* OpenRGBMagicHomePlugin::BuildControls()
 
     layout->addWidget(check);
     layout->addWidget(combo);
+
+    /*-----------------------------------------------------*\
+    | Sensitivity                                          |
+    \*-----------------------------------------------------*/
+    QLabel* gain_label = new QLabel(QString("Sensitivity: %1x").arg(QString::number(audio_gain, 'f', 1)), panel);
+
+    QSlider* gain_slider = new QSlider(Qt::Horizontal, panel);
+
+    gain_slider->setRange(10, 500);
+    gain_slider->setValue((int)(audio_gain * 100.0f + 0.5f));
+    gain_slider->setToolTip(QString("Scales the measured volume before it becomes brightness"));
+
+    QHBoxLayout* gain_row = new QHBoxLayout();
+
+    gain_row->addWidget(gain_label);
+    gain_row->addWidget(gain_slider, 1);
+
+    layout->addLayout(gain_row);
+
     layout->addWidget(new QLabel(QString("Pitch sets hue, volume sets brightness."), panel));
 
     audio_check = check;
     audio_combo = combo;
+
+    connect(gain_slider, &QSlider::valueChanged, this, [this, gain_label](int value)
+    {
+        audio_gain = (float)value / 100.0f;
+
+        gain_label->setText(QString("Sensitivity: %1x").arg(QString::number(audio_gain, 'f', 1)));
+
+        if(analyzer != nullptr)
+        {
+            analyzer->SetGain(audio_gain);
+        }
+
+        if(save_timer != nullptr)
+        {
+            save_timer->start();
+        }
+    });
 
     connect(combo, &QComboBox::currentIndexChanged, this, [this](int index)
     {

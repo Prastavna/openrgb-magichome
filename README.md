@@ -74,7 +74,6 @@ user interface uses and writes the result to the OpenRGB log. Set it back to
 The bulb can follow sound: pitch sets the hue, volume sets the brightness.
 The controls sit at the bottom of the **Magic Home RGB** device page, or can be
 set in the configuration file:
-
 ```json
 "audio": {
     "enabled": true,
@@ -84,7 +83,8 @@ set in the configuration file:
 ```
 
 `source` is `system` for the default output monitor, or `mic` for the
-microphone. `gain` scales sensitivity.
+microphone. `gain` is the sensitivity, 0.1 to 5.0. The slider in the device
+page changes it live.
 
 The Flatpak build needs access to the audio server. Grant it once:
 

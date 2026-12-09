@@ -185,6 +185,11 @@ bool AudioAnalyzer::IsRunning()
     return(running);
 }
 
+void AudioAnalyzer::SetGain(float new_gain)
+{
+    gain = new_gain;
+}
+
 std::string AudioAnalyzer::GetError()
 {
     std::lock_guard<std::mutex> lock(error_mutex);
@@ -208,7 +213,7 @@ void AudioAnalyzer::Process(const float* samples)
     float dbfs = 20.0f * log10f(rms + 1e-7f);
 
     float level = (dbfs - LEVEL_FLOOR_DB) / (LEVEL_CEIL_DB - LEVEL_FLOOR_DB);
-    level = std::clamp(level, 0.0f, 1.0f) * gain;
+    level = std::clamp(level, 0.0f, 1.0f) * gain.load();
     level = std::clamp(level, 0.0f, 1.0f);
 
     /*-----------------------------------------------------*\
