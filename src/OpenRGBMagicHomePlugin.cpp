@@ -342,19 +342,20 @@ void OpenRGBMagicHomePlugin::Load(OpenRGBPluginAPIInterface* plugin_api_ptr)
 QWidget* OpenRGBMagicHomePlugin::BuildControls()
 {
     QWidget* panel = new QWidget();
-    QVBoxLayout* layout = new QVBoxLayout(panel);
+    QGridLayout* layout = new QGridLayout(panel);
 
     layout->setContentsMargins(0, 0, 0, 0);
 
-    layout->addWidget(new QLabel(QString("Controller: %1").arg(QString::fromStdString(device->GetLocation())), panel));
-    layout->addWidget(new QLabel(QString("Colour order: %1").arg(QString::fromStdString(color_order)), panel));
-
     /*-----------------------------------------------------*\
-    | Audio reactivity controls                             |
+    | Compact two column layout                             |
     \*-----------------------------------------------------*/
+    layout->setColumnStretch(1, 1);
+    layout->setVerticalSpacing(4);
+
     QCheckBox* check = new QCheckBox(QString("React to audio"), panel);
 
     check->setChecked(audio_enabled);
+    check->setToolTip(QString("Pitch sets hue, volume sets brightness."));
 
     QComboBox* combo = new QComboBox(panel);
 
@@ -362,9 +363,6 @@ QWidget* OpenRGBMagicHomePlugin::BuildControls()
     combo->addItem("Microphone", "mic");
     combo->setCurrentIndex(audio_source == "mic" ? 1 : 0);
     combo->setEnabled(audio_enabled);
-
-    layout->addWidget(check);
-    layout->addWidget(combo);
 
     /*-----------------------------------------------------*\
     | Sensitivity                                          |
@@ -377,14 +375,18 @@ QWidget* OpenRGBMagicHomePlugin::BuildControls()
     gain_slider->setValue((int)(audio_gain * 100.0f + 0.5f));
     gain_slider->setToolTip(QString("Scales the measured volume before it becomes brightness"));
 
-    QHBoxLayout* gain_row = new QHBoxLayout();
+    layout->addWidget(check, 0, 0);
+    layout->addWidget(combo, 0, 1);
+    layout->addWidget(gain_label, 1, 0);
+    layout->addWidget(gain_slider, 1, 1);
 
-    gain_row->addWidget(gain_label);
-    gain_row->addWidget(gain_slider, 1);
+    QLabel* info = new QLabel(QString("%1  %2")
+                              .arg(QString::fromStdString(device->GetLocation()))
+                              .arg(QString::fromStdString(color_order)), panel);
 
-    layout->addLayout(gain_row);
+    info->setEnabled(false);
 
-    layout->addWidget(new QLabel(QString("Pitch sets hue, volume sets brightness."), panel));
+    layout->addWidget(info, 2, 0, 1, 2);
 
     audio_check = check;
     audio_combo = combo;
