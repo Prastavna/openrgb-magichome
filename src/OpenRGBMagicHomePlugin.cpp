@@ -297,9 +297,38 @@ void OpenRGBMagicHomePlugin::Load(OpenRGBPluginAPIInterface* plugin_api_ptr)
     /*-----------------------------------------------------*\
     | The device page exists only after OpenRGB has built   |
     | the tab for the controller, which happens in the      |
-    | background registration thread.                       |
+    | background registration thread. Hide the placeholder  |
+    | tab at once so two entries never show at the same     |
+    | time, then poll until the device page can take it.    |
     \*-----------------------------------------------------*/
-    QTimer::singleShot(1500, this, [this]() { EmbedControls(); });
+    QTimer::singleShot(0, this, [this]() { HidePluginTab(); });
+    QTimer::singleShot(40, this, [this]() { HidePluginTab(); });
+
+    embed_timer = new QTimer(this);
+    embed_timer->setInterval(120);
+
+    connect(embed_timer, &QTimer::timeout, this, [this]()
+    {
+        EmbedControls();
+
+        embed_attempts++;
+
+        if(controls_embedded)
+        {
+            embed_timer->stop();
+        }
+        else if(embed_attempts > 50)
+        {
+            /*---------------------------------------------*\
+            | Give up hiding the tab when the device page   |
+            | never appears, so the controls stay reachable |
+            \*---------------------------------------------*/
+            ShowPluginTab();
+            embed_timer->stop();
+        }
+    });
+
+    embed_timer->start();
 }
 
 QWidget* OpenRGBMagicHomePlugin::BuildControls()
@@ -371,6 +400,122 @@ QWidget* OpenRGBMagicHomePlugin::BuildControls()
     return(panel);
 }
 
+QTabWidget* OpenRGBMagicHomePlugin::FindDevicesTab()
+{
+    for(QWidget* top : QApplication::topLevelWidgets())
+    {
+        QTabWidget* devices_tab = top->findChild<QTabWidget*>(QString("DevicesTabBar"));
+
+        if(devices_tab != nullptr)
+        {
+            return(devices_tab);
+        }
+    }
+
+    return(nullptr);
+}
+
+int OpenRGBMagicHomePlugin::FindPluginTabIndex(QTabWidget* devices_tab)
+{
+    if(devices_tab == nullptr || widget == nullptr)
+    {
+        return(-1);
+    }
+
+    for(int index = 0; index < devices_tab->count(); index++)
+    {
+        QWidget* page = devices_tab->widget(index);
+
+        if(page != nullptr && page->isAncestorOf(widget))
+        {
+            return(index);
+        }
+    }
+
+    return(-1);
+}
+
+int OpenRGBMagicHomePlugin::FindDeviceTabIndex(QTabWidget* devices_tab)
+{
+    if(devices_tab == nullptr)
+    {
+        return(-1);
+    }
+
+    for(int index = 0; index < devices_tab->count(); index++)
+    {
+        QWidget* page = devices_tab->widget(index);
+
+        if(page == nullptr || (widget != nullptr && page->isAncestorOf(widget)))
+        {
+            continue;
+        }
+
+        QWidget* button = devices_tab->tabBar()->tabButton(index, QTabBar::LeftSide);
+
+        if(button != nullptr)
+        {
+            for(QLabel* label : button->findChildren<QLabel*>())
+            {
+                if(label->text() == QString("Magic Home RGB"))
+                {
+                    return(index);
+                }
+            }
+        }
+    }
+
+    /*-----------------------------------------------------*\
+    | Fall back to the first page that is not ours when the  |
+    | tab label cannot be read                              |
+    \*-----------------------------------------------------*/
+    for(int index = 0; index < devices_tab->count(); index++)
+    {
+        QWidget* page = devices_tab->widget(index);
+
+        if(page != nullptr && (widget == nullptr || !page->isAncestorOf(widget)))
+        {
+            return(index);
+        }
+    }
+
+    return(-1);
+}
+
+void OpenRGBMagicHomePlugin::HidePluginTab()
+{
+    QTabWidget* devices_tab = FindDevicesTab();
+
+    if(devices_tab == nullptr)
+    {
+        return;
+    }
+
+    int plugin_index = FindPluginTabIndex(devices_tab);
+
+    if(plugin_index >= 0)
+    {
+        devices_tab->setTabVisible(plugin_index, false);
+    }
+}
+
+void OpenRGBMagicHomePlugin::ShowPluginTab()
+{
+    QTabWidget* devices_tab = FindDevicesTab();
+
+    if(devices_tab == nullptr)
+    {
+        return;
+    }
+
+    int plugin_index = FindPluginTabIndex(devices_tab);
+
+    if(plugin_index >= 0)
+    {
+        devices_tab->setTabVisible(plugin_index, true);
+    }
+}
+
 void OpenRGBMagicHomePlugin::EmbedControls()
 {
     if(embedding)
@@ -381,6 +526,7 @@ void OpenRGBMagicHomePlugin::EmbedControls()
     if(widget == nullptr)
     {
         widget = BuildControls();
+        controls_embedded = false;
     }
 
     if(controls_embedded)
@@ -388,76 +534,25 @@ void OpenRGBMagicHomePlugin::EmbedControls()
         return;
     }
 
-    QTabWidget* devices_tab = nullptr;
-
-    for(QWidget* top : QApplication::topLevelWidgets())
-    {
-        devices_tab = top->findChild<QTabWidget*>(QString("DevicesTabBar"));
-
-        if(devices_tab != nullptr)
-        {
-            break;
-        }
-    }
+    QTabWidget* devices_tab = FindDevicesTab();
 
     if(devices_tab == nullptr)
     {
         return;
     }
 
-    int plugin_index = -1;
-    int device_index = -1;
-
-    for(int index = 0; index < devices_tab->count(); index++)
-    {
-        QWidget* page = devices_tab->widget(index);
-
-        if(page == nullptr)
-        {
-            continue;
-        }
-
-        if(page->isAncestorOf(widget))
-        {
-            plugin_index = index;
-            continue;
-        }
-
-        if(device_index < 0)
-        {
-            QWidget* button = devices_tab->tabBar()->tabButton(index, QTabBar::LeftSide);
-
-            if(button != nullptr)
-            {
-                for(QLabel* label : button->findChildren<QLabel*>())
-                {
-                    if(label->text() == QString("Magic Home RGB"))
-                    {
-                        device_index = index;
-                        break;
-                    }
-                }
-            }
-        }
-    }
+    int plugin_index = FindPluginTabIndex(devices_tab);
 
     /*-----------------------------------------------------*\
-    | Fall back to the only device page when the tab label   |
-    | cannot be read                                        |
+    | Keep the placeholder tab hidden while the device page |
+    | is not ready yet                                      |
     \*-----------------------------------------------------*/
-    if(device_index < 0)
+    if(plugin_index >= 0)
     {
-        for(int index = 0; index < devices_tab->count(); index++)
-        {
-            QWidget* page = devices_tab->widget(index);
-
-            if(page != nullptr && !page->isAncestorOf(widget))
-            {
-                device_index = index;
-                break;
-            }
-        }
+        devices_tab->setTabVisible(plugin_index, false);
     }
+
+    int device_index = FindDeviceTabIndex(devices_tab);
 
     if(device_index < 0)
     {
@@ -468,11 +563,20 @@ void OpenRGBMagicHomePlugin::EmbedControls()
 
     QWidget* device_page = devices_tab->widget(device_index);
 
-    QGroupBox* box = new QGroupBox(QString("Magic Home audio"), device_page);
+    /*-----------------------------------------------------*\
+    | Build the box detached so it is shown already filled  |
+    \*-----------------------------------------------------*/
+    QGroupBox* box = new QGroupBox(QString("Magic Home audio"));
     QVBoxLayout* box_layout = new QVBoxLayout(box);
 
     widget->setParent(box);
     box_layout->addWidget(widget);
+
+    /*-----------------------------------------------------*\
+    | The placeholder tab was hidden, which marks the widget |
+    | as explicitly hidden. Clear that flag.                |
+    \*-----------------------------------------------------*/
+    widget->show();
 
     QGridLayout* grid = qobject_cast<QGridLayout*>(device_page->layout());
 
@@ -701,8 +805,12 @@ void OpenRGBMagicHomePlugin::ResourceManagerUpdated(unsigned int update_reason)
     if(widget == nullptr)
     {
         controls_embedded = false;
+        embed_attempts = 0;
 
-        QTimer::singleShot(800, this, [this]() { EmbedControls(); });
+        if(embed_timer != nullptr)
+        {
+            embed_timer->start();
+        }
     }
 }
 

@@ -69,6 +69,11 @@ private:
     void                StopAudio();
     QWidget*            BuildControls();
     void                EmbedControls();
+    void                HidePluginTab();
+    void                ShowPluginTab();
+    QTabWidget*         FindDevicesTab();
+    int                 FindPluginTabIndex(QTabWidget* devices_tab);
+    int                 FindDeviceTabIndex(QTabWidget* devices_tab);
 
     OpenRGBPluginAPIInterface*  plugin_api      = nullptr;
     RGBControllerInterface*     rgb_controller  = nullptr;
@@ -89,6 +94,8 @@ private:
     QPointer<QWidget>           widget;
     bool                        controls_embedded = false;
     bool                        embedding      = false;
+    QTimer*                     embed_timer    = nullptr;
+    unsigned int                embed_attempts = 0;
 
     bool                        self_test       = false;
 };
