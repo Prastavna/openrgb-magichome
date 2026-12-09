@@ -49,7 +49,7 @@ OpenRGBPluginInfo OpenRGBMagicHomePlugin::GetPluginInfo()
     info.Version            = PLUGIN_VERSION;
     info.Commit             = "";
     info.URL                = "";
-    info.Location           = OPENRGB_PLUGIN_LOCATION_INFORMATION;
+    info.Location           = OPENRGB_PLUGIN_LOCATION_TOP;
     info.Label              = PLUGIN_NAME;
     info.TabIconString      = "";
     info.ProtocolVersion    = 0;
@@ -433,7 +433,10 @@ void OpenRGBMagicHomePlugin::Unload()
 
     if(widget != nullptr)
     {
-        delete widget;
+        /*-------------------------------------------------*\
+        | OpenRGB owns the widget once it is placed in a    |
+        | tab, so only drop the pointer here.               |
+        \*-------------------------------------------------*/
         widget = nullptr;
     }
 
