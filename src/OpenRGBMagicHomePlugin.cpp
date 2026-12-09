@@ -49,7 +49,7 @@ OpenRGBPluginInfo OpenRGBMagicHomePlugin::GetPluginInfo()
     info.Version            = PLUGIN_VERSION;
     info.Commit             = "";
     info.URL                = "";
-    info.Location           = OPENRGB_PLUGIN_LOCATION_TOP;
+    info.Location           = OPENRGB_PLUGIN_LOCATION_DEVICES;
     info.Label              = PLUGIN_NAME;
     info.TabIconString      = "";
     info.ProtocolVersion    = 0;
