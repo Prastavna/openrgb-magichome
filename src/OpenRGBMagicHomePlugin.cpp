@@ -11,7 +11,13 @@
 #include "OpenRGBMagicHomePlugin.h"
 #include "MagicHomeDevice.h"
 
+#include <QApplication>
+#include <QGridLayout>
+#include <QGroupBox>
 #include <QLabel>
+#include <QPointer>
+#include <QTabBar>
+#include <QTabWidget>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -271,60 +277,7 @@ void OpenRGBMagicHomePlugin::Load(OpenRGBPluginAPIInterface* plugin_api_ptr)
                          "Magic Home: registered virtual device at %s, color order %s",
                          device->GetLocation().c_str(), color_order.c_str());
 
-    widget = new QWidget();
-    QVBoxLayout* layout = new QVBoxLayout(widget);
-
-    layout->addWidget(new QLabel(QString("Controller: %1").arg(QString::fromStdString(device->GetLocation())), widget));
-    layout->addWidget(new QLabel(QString("Colour order: %1").arg(QString::fromStdString(color_order)), widget));
-
-    /*-----------------------------------------------------*\
-    | Audio reactivity controls                             |
-    \*-----------------------------------------------------*/
-    audio_check = new QCheckBox(QString("React to audio"), widget);
-    audio_check->setChecked(audio_enabled);
-
-    audio_combo = new QComboBox(widget);
-    audio_combo->addItem("System audio", "system");
-    audio_combo->addItem("Microphone", "mic");
-    audio_combo->setCurrentIndex(audio_source == "mic" ? 1 : 0);
-    audio_combo->setEnabled(audio_enabled);
-
-    layout->addWidget(audio_check);
-    layout->addWidget(audio_combo);
-
-    layout->addWidget(new QLabel(QString("Pitch sets hue, volume sets brightness."), widget));
-
-    connect(audio_combo, &QComboBox::currentIndexChanged, this, [this](int index)
-    {
-        audio_source = (index == 1) ? "mic" : "system";
-
-        SaveConfiguration();
-
-        if(analyzer != nullptr)
-        {
-            StopAudio();
-            StartAudio();
-        }
-    });
-
-    connect(audio_check, &QCheckBox::toggled, this, [this](bool enabled)
-    {
-        audio_enabled = enabled;
-
-        audio_combo->setEnabled(enabled);
-
-        SaveConfiguration();
-
-        if(enabled)
-        {
-            StartAudio();
-        }
-        else
-        {
-            StopAudio();
-            PushColor();
-        }
-    });
+    widget = BuildControls();
 
     if(audio_enabled)
     {
@@ -340,6 +293,211 @@ void OpenRGBMagicHomePlugin::Load(OpenRGBPluginAPIInterface* plugin_api_ptr)
     {
         QTimer::singleShot(3000, this, [this]() { RunSelfTest(); });
     }
+
+    /*-----------------------------------------------------*\
+    | The device page exists only after OpenRGB has built   |
+    | the tab for the controller, which happens in the      |
+    | background registration thread.                       |
+    \*-----------------------------------------------------*/
+    QTimer::singleShot(1500, this, [this]() { EmbedControls(); });
+}
+
+QWidget* OpenRGBMagicHomePlugin::BuildControls()
+{
+    QWidget* panel = new QWidget();
+    QVBoxLayout* layout = new QVBoxLayout(panel);
+
+    layout->setContentsMargins(0, 0, 0, 0);
+
+    layout->addWidget(new QLabel(QString("Controller: %1").arg(QString::fromStdString(device->GetLocation())), panel));
+    layout->addWidget(new QLabel(QString("Colour order: %1").arg(QString::fromStdString(color_order)), panel));
+
+    /*-----------------------------------------------------*\
+    | Audio reactivity controls                             |
+    \*-----------------------------------------------------*/
+    QCheckBox* check = new QCheckBox(QString("React to audio"), panel);
+
+    check->setChecked(audio_enabled);
+
+    QComboBox* combo = new QComboBox(panel);
+
+    combo->addItem("System audio", "system");
+    combo->addItem("Microphone", "mic");
+    combo->setCurrentIndex(audio_source == "mic" ? 1 : 0);
+    combo->setEnabled(audio_enabled);
+
+    layout->addWidget(check);
+    layout->addWidget(combo);
+    layout->addWidget(new QLabel(QString("Pitch sets hue, volume sets brightness."), panel));
+
+    audio_check = check;
+    audio_combo = combo;
+
+    connect(combo, &QComboBox::currentIndexChanged, this, [this](int index)
+    {
+        audio_source = (index == 1) ? "mic" : "system";
+
+        SaveConfiguration();
+
+        if(analyzer != nullptr)
+        {
+            StopAudio();
+            StartAudio();
+        }
+    });
+
+    connect(check, &QCheckBox::toggled, this, [this](bool enabled)
+    {
+        audio_enabled = enabled;
+
+        if(audio_combo != nullptr)
+        {
+            audio_combo->setEnabled(enabled);
+        }
+
+        SaveConfiguration();
+
+        if(enabled)
+        {
+            StartAudio();
+        }
+        else
+        {
+            StopAudio();
+            PushColor();
+        }
+    });
+
+    return(panel);
+}
+
+void OpenRGBMagicHomePlugin::EmbedControls()
+{
+    if(embedding)
+    {
+        return;
+    }
+
+    if(widget == nullptr)
+    {
+        widget = BuildControls();
+    }
+
+    if(controls_embedded)
+    {
+        return;
+    }
+
+    QTabWidget* devices_tab = nullptr;
+
+    for(QWidget* top : QApplication::topLevelWidgets())
+    {
+        devices_tab = top->findChild<QTabWidget*>(QString("DevicesTabBar"));
+
+        if(devices_tab != nullptr)
+        {
+            break;
+        }
+    }
+
+    if(devices_tab == nullptr)
+    {
+        return;
+    }
+
+    int plugin_index = -1;
+    int device_index = -1;
+
+    for(int index = 0; index < devices_tab->count(); index++)
+    {
+        QWidget* page = devices_tab->widget(index);
+
+        if(page == nullptr)
+        {
+            continue;
+        }
+
+        if(page->isAncestorOf(widget))
+        {
+            plugin_index = index;
+            continue;
+        }
+
+        if(device_index < 0)
+        {
+            QWidget* button = devices_tab->tabBar()->tabButton(index, QTabBar::LeftSide);
+
+            if(button != nullptr)
+            {
+                for(QLabel* label : button->findChildren<QLabel*>())
+                {
+                    if(label->text() == QString("Magic Home RGB"))
+                    {
+                        device_index = index;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    /*-----------------------------------------------------*\
+    | Fall back to the only device page when the tab label   |
+    | cannot be read                                        |
+    \*-----------------------------------------------------*/
+    if(device_index < 0)
+    {
+        for(int index = 0; index < devices_tab->count(); index++)
+        {
+            QWidget* page = devices_tab->widget(index);
+
+            if(page != nullptr && !page->isAncestorOf(widget))
+            {
+                device_index = index;
+                break;
+            }
+        }
+    }
+
+    if(device_index < 0)
+    {
+        return;
+    }
+
+    embedding = true;
+
+    QWidget* device_page = devices_tab->widget(device_index);
+
+    QGroupBox* box = new QGroupBox(QString("Magic Home audio"), device_page);
+    QVBoxLayout* box_layout = new QVBoxLayout(box);
+
+    widget->setParent(box);
+    box_layout->addWidget(widget);
+
+    QGridLayout* grid = qobject_cast<QGridLayout*>(device_page->layout());
+
+    if(grid != nullptr)
+    {
+        int row = grid->rowCount();
+
+        grid->addWidget(box, row, 0, 1, grid->columnCount());
+        grid->setRowStretch(row, 0);
+    }
+    else if(device_page->layout() != nullptr)
+    {
+        device_page->layout()->addWidget(box);
+    }
+
+    if(plugin_index >= 0)
+    {
+        devices_tab->removeTab(plugin_index);
+    }
+
+    controls_embedded = true;
+    embedding = false;
+
+    plugin_api->LogEntry(__FILE__, __LINE__, LOG_LEVEL_INFO,
+                         "Magic Home: controls embedded in the device page");
 }
 
 void OpenRGBMagicHomePlugin::StartAudio()
@@ -535,6 +693,17 @@ void OpenRGBMagicHomePlugin::ProfileManagerUpdated(unsigned int update_reason)
 void OpenRGBMagicHomePlugin::ResourceManagerUpdated(unsigned int update_reason)
 {
     (void)update_reason;
+
+    /*-----------------------------------------------------*\
+    | A device list rebuild destroys the device page and    |
+    | with it the embedded controls. Rebuild them.          |
+    \*-----------------------------------------------------*/
+    if(widget == nullptr)
+    {
+        controls_embedded = false;
+
+        QTimer::singleShot(800, this, [this]() { EmbedControls(); });
+    }
 }
 
 void OpenRGBMagicHomePlugin::SettingsManagerUpdated(unsigned int update_reason)

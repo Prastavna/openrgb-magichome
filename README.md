@@ -72,8 +72,8 @@ user interface uses and writes the result to the OpenRGB log. Set it back to
 ## Audio reactivity
 
 The bulb can follow sound: pitch sets the hue, volume sets the brightness.
-Turn it on from the **Magic Home** entry in the Devices tab, or set it in the
-configuration file:
+The controls sit at the bottom of the **Magic Home RGB** device page, or can be
+set in the configuration file:
 
 ```json
 "audio": {

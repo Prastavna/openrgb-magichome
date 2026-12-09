@@ -67,11 +67,12 @@ private:
     void                RunSelfTest();
     void                StartAudio();
     void                StopAudio();
+    QWidget*            BuildControls();
+    void                EmbedControls();
 
     OpenRGBPluginAPIInterface*  plugin_api      = nullptr;
     RGBControllerInterface*     rgb_controller  = nullptr;
     MagicHomeDevice*            device          = nullptr;
-    QWidget*                    widget          = nullptr;
 
     std::string                 host            = "192.168.0.12";
     unsigned short              port            = 5577;
@@ -84,6 +85,10 @@ private:
 
     QCheckBox*                  audio_check     = nullptr;
     QComboBox*                  audio_combo     = nullptr;
+
+    QPointer<QWidget>           widget;
+    bool                        controls_embedded = false;
+    bool                        embedding      = false;
 
     bool                        self_test       = false;
 };
