@@ -7,6 +7,10 @@ SurpLife apps. They listen on TCP port 5577 and speak a small 9 byte protocol.
 OpenRGB has no driver for them, so the device never appears in the device list
 without this plugin.
 
+<p align="center">
+  <img src="docs/screenshot.png" alt="Magic Home RGB device page in OpenRGB" width="900">
+</p>
+
 ## Requirements
 
 - OpenRGB 1.1 or newer, plugin API version 5
