@@ -61,6 +61,7 @@ private:
     static void         SaveModeCallback(void* object_ptr);
 
     void                PushColor();
+    unsigned int        GetBrightnessPercent();
     void                LoadConfiguration();
     void                SaveConfiguration();
     void                SaveDefaultConfiguration();

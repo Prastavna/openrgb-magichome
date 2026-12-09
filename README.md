@@ -120,6 +120,8 @@ device tab are ignored until it is switched off.
 - The update rate is about 25 frames per second.
 - Colour precision is limited by the controller firmware, which scales values
   by its own brightness setting.
+- The Brightness slider scales the output in software. Speed and Dir stay
+  disabled because a single-colour bulb has no hardware effects to drive.
 
 ## Licence
 

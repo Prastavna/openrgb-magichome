@@ -237,10 +237,13 @@ void OpenRGBMagicHomePlugin::Load(OpenRGBPluginAPIInterface* plugin_api_ptr)
 
     direct_mode.name        = "Direct";
     direct_mode.value       = 0;
-    direct_mode.flags       = MODE_FLAG_HAS_PER_LED_COLOR;
+    direct_mode.flags       = MODE_FLAG_HAS_PER_LED_COLOR | MODE_FLAG_HAS_BRIGHTNESS;
     direct_mode.color_mode  = MODE_COLORS_PER_LED;
     direct_mode.colors_min  = 1;
     direct_mode.colors_max  = 1;
+    direct_mode.brightness_min = 0;
+    direct_mode.brightness_max = 100;
+    direct_mode.brightness     = 100;
     direct_mode.colors.resize(1);
 
     setup.modes.push_back(direct_mode);
@@ -663,7 +666,11 @@ void OpenRGBMagicHomePlugin::StartAudio()
     {
         if(device != nullptr)
         {
-            device->SetColor(red, green, blue);
+            unsigned int brightness = GetBrightnessPercent();
+
+            device->SetColor((unsigned char)(red * brightness / 100),
+                             (unsigned char)(green * brightness / 100),
+                             (unsigned char)(blue * brightness / 100));
         }
     });
 
@@ -751,6 +758,33 @@ void OpenRGBMagicHomePlugin::Unload()
     plugin_api = nullptr;
 }
 
+unsigned int OpenRGBMagicHomePlugin::GetBrightnessPercent()
+{
+    if(rgb_controller == nullptr)
+    {
+        return(100);
+    }
+
+    int active_mode = rgb_controller->GetActiveMode();
+
+    if(active_mode < 0 || active_mode >= (int)rgb_controller->GetModeCount())
+    {
+        return(100);
+    }
+
+    unsigned int maximum = rgb_controller->GetModeBrightnessMax(active_mode);
+    unsigned int value   = rgb_controller->GetModeBrightness(active_mode);
+
+    if(maximum == 0)
+    {
+        return(100);
+    }
+
+    unsigned int percent = value * 100 / maximum;
+
+    return(percent > 100 ? 100 : percent);
+}
+
 void OpenRGBMagicHomePlugin::PushColor()
 {
     if(rgb_controller == nullptr || device == nullptr)
@@ -769,9 +803,11 @@ void OpenRGBMagicHomePlugin::PushColor()
 
     RGBColor colour = rgb_controller->GetColor(0);
 
-    device->SetColor((unsigned char)(colour & 0xFF),
-                     (unsigned char)((colour >> 8) & 0xFF),
-                     (unsigned char)((colour >> 16) & 0xFF));
+    unsigned int brightness = GetBrightnessPercent();
+
+    device->SetColor((unsigned char)((colour & 0xFF) * brightness / 100),
+                     (unsigned char)(((colour >> 8) & 0xFF) * brightness / 100),
+                     (unsigned char)(((colour >> 16) & 0xFF) * brightness / 100));
 }
 
 void OpenRGBMagicHomePlugin::UpdateLEDsCallback(void* object_ptr)
