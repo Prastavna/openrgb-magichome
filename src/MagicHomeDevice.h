@@ -1,0 +1,56 @@
+/*---------------------------------------------------------*\
+| MagicHomeDevice.h                                         |
+|                                                           |
+|   TCP client for Zengge / Magic Home LED controllers.     |
+|   Protocol: 9 byte packets on TCP port 5577.              |
+|                                                           |
+|   This file is part of the OpenRGB Magic Home Plugin      |
+|   SPDX-License-Identifier: GPL-2.0-or-later               |
+\*---------------------------------------------------------*/
+
+#pragma once
+
+#include <condition_variable>
+#include <cstdint>
+#include <mutex>
+#include <string>
+#include <thread>
+
+class MagicHomeDevice
+{
+public:
+    MagicHomeDevice(const std::string& host, uint16_t port);
+    ~MagicHomeDevice();
+
+    /*-----------------------------------------------------*\
+    | Queue a colour for transmission. Never blocks.        |
+    \*-----------------------------------------------------*/
+    void                    SetColor(unsigned char red, unsigned char green, unsigned char blue);
+
+    /*-----------------------------------------------------*\
+    | Blocking single transaction, used for self test only. |
+    \*-----------------------------------------------------*/
+    bool                    WriteColor(unsigned char red, unsigned char green, unsigned char blue);
+
+    std::string             GetLocation();
+
+private:
+    void                    Worker();
+    bool                    Connect();
+    void                    Disconnect();
+    bool                    Send(const unsigned char* data, std::size_t length);
+
+    std::string             host;
+    uint16_t                port;
+
+    std::mutex              mutex;
+    std::condition_variable condition;
+
+    unsigned char           pending[3]      = { 0, 0, 0 };
+    bool                    pending_dirty   = false;
+    bool                    running         = true;
+
+    std::thread             worker;
+    int                     fd              = -1;
+    std::mutex              io_mutex;
+};

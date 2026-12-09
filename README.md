@@ -1,0 +1,70 @@
+# OpenRGB Magic Home Plugin
+
+Adds Zengge / Magic Home Wi-Fi LED controllers to OpenRGB as a virtual device.
+
+These are the controllers sold under the Magic Home, MagicHome Pro, Flux LED and
+SurpLife apps. They listen on TCP port 5577 and speak a small 9 byte protocol.
+OpenRGB has no driver for them, so the device never appears in the device list
+without this plugin.
+
+## Requirements
+
+- OpenRGB 1.1 or newer, plugin API version 5
+- Linux
+- The controller on the same LAN as the computer
+- For Flatpak installs: matching `org.kde.Sdk` runtime to build against
+
+## Build
+
+The plugin must be built against the same Qt major and minor version that
+OpenRGB uses. For the Flatpak package that is the Qt version in
+`org.kde.Platform`. Build inside the matching SDK:
+
+```
+flatpak install flathub org.kde.Sdk//6.10
+flatpak run --command=bash --filesystem=home org.kde.Sdk//6.10 -lc \
+  'cd "$PWD" && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && ninja -C build'
+```
+
+For a distribution package of OpenRGB, install its Qt development package and
+run the same CMake commands on the host.
+
+## Install
+
+Copy the module into the OpenRGB user plugin directory:
+
+```
+mkdir -p ~/.var/app/org.openrgb.OpenRGB/config/OpenRGB/plugins
+cp build/OpenRGBMagicHomePlugin.so ~/.var/app/org.openrgb.OpenRGB/config/OpenRGB/plugins/
+```
+
+For a distribution package the directory is `~/.config/OpenRGB/plugins`.
+
+Restart OpenRGB. The device appears as `Magic Home RGB`.
+
+## Configuration
+
+On first start the plugin writes `magichome.json` into the OpenRGB
+configuration directory:
+
+```json
+{
+    "host": "192.168.0.12",
+    "port": 5577
+}
+```
+
+Change `host` if the router gives the controller another address. Give the
+controller a DHCP reservation to keep the address stable.
+
+## Limits
+
+- One RGB channel. Effects produce a single colour, not gradients.
+- The update rate is about 25 frames per second.
+- Colour precision is limited by the controller firmware, which scales values
+  by its own brightness setting.
+
+## Licence
+
+GPL-2.0-or-later. The headers in `third_party/openrgb` are from OpenRGB and
+keep their original licence.
