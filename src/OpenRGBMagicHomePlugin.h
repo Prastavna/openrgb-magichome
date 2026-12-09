@@ -11,11 +11,14 @@
 #pragma once
 
 #include <QObject>
+#include <QCheckBox>
+#include <QComboBox>
 #include <QWidget>
 #include <QtPlugin>
 
 #include <string>
 
+#include "AudioAnalyzer.h"
 #include "OpenRGBPluginInterface.h"
 
 class MagicHomeDevice;
@@ -59,8 +62,11 @@ private:
 
     void                PushColor();
     void                LoadConfiguration();
+    void                SaveConfiguration();
     void                SaveDefaultConfiguration();
     void                RunSelfTest();
+    void                StartAudio();
+    void                StopAudio();
 
     OpenRGBPluginAPIInterface*  plugin_api      = nullptr;
     RGBControllerInterface*     rgb_controller  = nullptr;
@@ -70,6 +76,14 @@ private:
     std::string                 host            = "192.168.0.12";
     unsigned short              port            = 5577;
     std::string                 color_order     = "RGB";
+
+    AudioAnalyzer*              analyzer        = nullptr;
+    bool                        audio_enabled   = false;
+    std::string                 audio_source    = "system";
+    float                       audio_gain      = 1.0f;
+
+    QCheckBox*                  audio_check     = nullptr;
+    QComboBox*                  audio_combo     = nullptr;
 
     bool                        self_test       = false;
 };

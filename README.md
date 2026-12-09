@@ -69,6 +69,34 @@ three seconds the plugin pushes a fixed colour through the same code path the
 user interface uses and writes the result to the OpenRGB log. Set it back to
 `false` afterwards.
 
+## Audio reactivity
+
+The bulb can follow sound: pitch sets the hue, volume sets the brightness.
+Turn it on in the plugin tab, or set it in the configuration file:
+
+```json
+"audio": {
+    "enabled": true,
+    "source": "system",
+    "gain": 1.0
+}
+```
+
+`source` is `system` for the default output monitor, or `mic` for the
+microphone. `gain` scales sensitivity.
+
+The Flatpak build needs access to the audio server. Grant it once:
+
+```
+flatpak override --user --socket=pulseaudio org.openrgb.OpenRGB
+```
+
+Without the socket the plugin logs `audio reactivity unavailable` and leaves
+the device under normal OpenRGB control.
+
+While audio reactivity is active it owns the light, so colours chosen in the
+device tab are ignored until it is switched off.
+
 ## Verify
 
 1. Start OpenRGB. `Magic Home RGB` appears in the device list.

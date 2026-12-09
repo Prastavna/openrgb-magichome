@@ -12,12 +12,17 @@ set(CMAKE_AUTOMOC ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets)
 find_package(Threads REQUIRED)
+find_package(PkgConfig REQUIRED)
+
+pkg_check_modules(PULSE_SIMPLE REQUIRED IMPORTED_TARGET libpulse-simple)
 
 add_library(OpenRGBMagicHomePlugin MODULE
     src/OpenRGBMagicHomePlugin.cpp
     src/OpenRGBMagicHomePlugin.h
     src/MagicHomeDevice.cpp
     src/MagicHomeDevice.h
+    src/AudioAnalyzer.cpp
+    src/AudioAnalyzer.h
 )
 
 target_include_directories(OpenRGBMagicHomePlugin PRIVATE
@@ -30,6 +35,7 @@ target_link_libraries(OpenRGBMagicHomePlugin PRIVATE
     Qt6::Gui
     Qt6::Widgets
     Threads::Threads
+    PkgConfig::PULSE_SIMPLE
 )
 
 # OpenRGB loads plugins by file name, no "lib" prefix wanted.
