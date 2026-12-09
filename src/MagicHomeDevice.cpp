@@ -29,12 +29,65 @@ static const std::chrono::milliseconds  FRAME_INTERVAL(40);
 static const int                        CONNECT_TIMEOUT_MS  = 700;
 static const int                        SEND_TIMEOUT_S      = 1;
 
-MagicHomeDevice::MagicHomeDevice(const std::string& host, uint16_t port)
+MagicHomeDevice::MagicHomeDevice(const std::string& host, uint16_t port, const std::string& color_order)
 {
     this->host  = host;
     this->port  = port;
 
+    ParseColorOrder(color_order);
+
     worker      = std::thread(&MagicHomeDevice::Worker, this);
+}
+
+bool MagicHomeDevice::ParseColorOrder(const std::string& order)
+{
+    unsigned char parsed[3] = { 0, 1, 2 };
+
+    if(order.size() != 3)
+    {
+        color_order_ok = false;
+        return(false);
+    }
+
+    for(unsigned char channel = 0; channel < 3; channel++)
+    {
+        switch(order[channel])
+        {
+            case 'R': case 'r': parsed[channel] = 0; break;
+            case 'G': case 'g': parsed[channel] = 1; break;
+            case 'B': case 'b': parsed[channel] = 2; break;
+            default:
+                color_order_ok = false;
+                return(false);
+        }
+    }
+
+    /*-----------------------------------------------------*\
+    | Reject duplicates such as "RRG"                       |
+    \*-----------------------------------------------------*/
+    for(unsigned char channel = 0; channel < 3; channel++)
+    {
+        for(unsigned char other = channel + 1; other < 3; other++)
+        {
+            if(parsed[channel] == parsed[other])
+            {
+                color_order_ok = false;
+                return(false);
+            }
+        }
+    }
+
+    for(unsigned char channel = 0; channel < 3; channel++)
+    {
+        channel_map[channel] = parsed[channel];
+    }
+
+    return(true);
+}
+
+bool MagicHomeDevice::IsColorOrderValid()
+{
+    return(color_order_ok);
 }
 
 MagicHomeDevice::~MagicHomeDevice()
@@ -209,9 +262,12 @@ bool MagicHomeDevice::WriteColor(unsigned char red, unsigned char green, unsigne
     /*-----------------------------------------------------*\
     | 0x31 R G B W 0x0F 0x0F                                    |
     | W is zero because the controllers addressed here are   |
-    | RGB only.                                              |
+    | RGB only. The three colour bytes are reordered to the  |
+    | wiring of the controller.                              |
     \*-----------------------------------------------------*/
-    const unsigned char packet[7] = { 0x31, red, green, blue, 0x00, 0x0F, 0x0F };
+    const unsigned char channel[3] = { red, green, blue };
+
+    const unsigned char packet[7] = { 0x31, channel[channel_map[0]], channel[channel_map[1]], channel[channel_map[2]], 0x00, 0x0F, 0x0F };
 
     if(!Send(packet, sizeof(packet)))
     {

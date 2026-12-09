@@ -103,6 +103,11 @@ void OpenRGBMagicHomePlugin::LoadConfiguration()
         {
             self_test = config["selftest"].get<bool>();
         }
+
+        if(config.contains("color_order") && config["color_order"].is_string())
+        {
+            color_order = config["color_order"].get<std::string>();
+        }
     }
     catch(const std::exception& error)
     {
@@ -126,6 +131,7 @@ void OpenRGBMagicHomePlugin::SaveDefaultConfiguration()
 
         config["host"]  = host;
         config["port"]  = port;
+        config["color_order"] = color_order;
         config["selftest"] = false;
 
         std::ofstream stream(config_path.string());
@@ -149,7 +155,7 @@ void OpenRGBMagicHomePlugin::Load(OpenRGBPluginAPIInterface* plugin_api_ptr)
 
     LoadConfiguration();
 
-    device = new MagicHomeDevice(host, port);
+    device = new MagicHomeDevice(host, port, color_order);
 
     /*-----------------------------------------------------*\
     | Describe the device to OpenRGB                        |
@@ -225,13 +231,21 @@ void OpenRGBMagicHomePlugin::Load(OpenRGBPluginAPIInterface* plugin_api_ptr)
 
     plugin_api->RegisterVirtualRGBControllerInThread(rgb_controller);
 
+    if(!device->IsColorOrderValid())
+    {
+        plugin_api->LogEntry(__FILE__, __LINE__, LOG_LEVEL_WARNING,
+                             "Magic Home: invalid color_order, using RGB");
+    }
+
     plugin_api->LogEntry(__FILE__, __LINE__, LOG_LEVEL_INFO,
-                         "Magic Home: registered virtual device at %s", device->GetLocation().c_str());
+                         "Magic Home: registered virtual device at %s, color order %s",
+                         device->GetLocation().c_str(), color_order.c_str());
 
     widget = new QWidget();
     QVBoxLayout* layout = new QVBoxLayout(widget);
 
     layout->addWidget(new QLabel(QString("Controller: %1").arg(QString::fromStdString(device->GetLocation())), widget));
+    layout->addWidget(new QLabel(QString("Colour order: %1").arg(QString::fromStdString(color_order)), widget));
     layout->addWidget(new QLabel(QString("One RGB channel. Edit %1 in the OpenRGB configuration directory to change the address.").arg(CONFIG_FILENAME), widget));
 
     /*-----------------------------------------------------*\

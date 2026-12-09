@@ -19,7 +19,7 @@
 class MagicHomeDevice
 {
 public:
-    MagicHomeDevice(const std::string& host, uint16_t port);
+    MagicHomeDevice(const std::string& host, uint16_t port, const std::string& color_order);
     ~MagicHomeDevice();
 
     /*-----------------------------------------------------*\
@@ -33,15 +33,24 @@ public:
     bool                    WriteColor(unsigned char red, unsigned char green, unsigned char blue);
 
     std::string             GetLocation();
+    bool                    IsColorOrderValid();
 
 private:
     void                    Worker();
     bool                    Connect();
     void                    Disconnect();
     bool                    Send(const unsigned char* data, std::size_t length);
+    bool                    ParseColorOrder(const std::string& order);
 
     std::string             host;
     uint16_t                port;
+
+    /*-----------------------------------------------------*\
+    | Channel order. Some controllers wire the first data    |
+    | byte to green instead of red.                         |
+    \*-----------------------------------------------------*/
+    unsigned char           channel_map[3]  = { 0, 1, 2 };
+    bool                    color_order_ok  = true;
 
     std::mutex              mutex;
     std::condition_variable condition;

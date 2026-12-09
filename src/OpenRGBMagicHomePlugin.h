@@ -69,6 +69,7 @@ private:
 
     std::string                 host            = "192.168.0.12";
     unsigned short              port            = 5577;
+    std::string                 color_order     = "RGB";
 
     bool                        self_test       = false;
 };

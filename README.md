@@ -50,12 +50,19 @@ configuration directory:
 ```json
 {
     "host": "192.168.0.12",
-    "port": 5577
+    "port": 5577,
+    "color_order": "GRB",
+    "selftest": false
 }
 ```
 
 Change `host` if the router gives the controller another address. Give the
 controller a DHCP reservation to keep the address stable.
+
+`color_order` is the channel order of the controller wiring. Use `RGB` for the
+standard Zengge firmware. Many cheap units drive the first data byte to the
+green channel; for those use `GRB`. If red shows as green, or green as red,
+swap the first two letters.
 
 Set `"selftest": true` to run a one-shot diagnostic on the next start. After
 three seconds the plugin pushes a fixed colour through the same code path the
