@@ -27,11 +27,6 @@ public:
     \*-----------------------------------------------------*/
     void                    SetColor(unsigned char red, unsigned char green, unsigned char blue);
 
-    /*-----------------------------------------------------*\
-    | Blocking single transaction, used for self test only. |
-    \*-----------------------------------------------------*/
-    bool                    WriteColor(unsigned char red, unsigned char green, unsigned char blue);
-
     std::string             GetLocation();
     bool                    IsColorOrderValid();
 
@@ -41,6 +36,12 @@ private:
     void                    Disconnect();
     bool                    Send(const unsigned char* data, std::size_t length);
     bool                    ParseColorOrder(const std::string& order);
+
+    /*-----------------------------------------------------*\
+    | Blocking single transaction. Only the worker thread    |
+    | may call this, because it owns the socket state.       |
+    \*-----------------------------------------------------*/
+    bool                    WriteColor(unsigned char red, unsigned char green, unsigned char blue);
 
     std::string             host;
     uint16_t                port;

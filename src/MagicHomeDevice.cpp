@@ -28,6 +28,7 @@
 static const std::chrono::milliseconds  FRAME_INTERVAL(40);
 static const int                        CONNECT_TIMEOUT_MS  = 700;
 static const int                        SEND_TIMEOUT_S      = 1;
+static const int                        SEND_TOTAL_TIMEOUT_MS = 3000;
 
 MagicHomeDevice::MagicHomeDevice(const std::string& host, uint16_t port, const std::string& color_order)
 {
@@ -230,13 +231,23 @@ bool MagicHomeDevice::Send(const unsigned char* data, std::size_t length)
 
     std::size_t sent = 0;
 
+    /*-----------------------------------------------------*\
+    | SO_SNDTIMEO bounds one send call. Bound the whole     |
+    | retry loop too, so a peer that stops reading cannot   |
+    | keep the worker here for ever.                        |
+    \*-----------------------------------------------------*/
+    std::chrono::steady_clock::time_point deadline =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(SEND_TOTAL_TIMEOUT_MS);
+
     while(sent < length)
     {
         ssize_t result = ::send(fd, data + sent, length - sent, MSG_NOSIGNAL);
 
         if(result <= 0)
         {
-            if(result < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK))
+            bool retryable = (result < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK));
+
+            if(retryable && std::chrono::steady_clock::now() < deadline)
             {
                 continue;
             }
@@ -254,6 +265,10 @@ bool MagicHomeDevice::Send(const unsigned char* data, std::size_t length)
 
 bool MagicHomeDevice::WriteColor(unsigned char red, unsigned char green, unsigned char blue)
 {
+    /*-----------------------------------------------------*\
+    | Only the worker calls this. The worker is also the    |
+    | only thread that connects, sends, and disconnects.    |
+    \*-----------------------------------------------------*/
     if(fd < 0 && !Connect())
     {
         return(false);
