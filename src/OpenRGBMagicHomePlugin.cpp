@@ -868,6 +868,11 @@ void OpenRGBMagicHomePlugin::StartAudio()
 
     std::string sink_name = (audio_source == "mic") ? "@DEFAULT_SOURCE@" : "@DEFAULT_MONITOR@";
 
+    /*-----------------------------------------------------*\
+    | Take a fresh brightness snapshot for the audio thread. |
+    \*-----------------------------------------------------*/
+    cached_brightness = GetBrightnessPercent();
+
     analyzer = new AudioAnalyzer(sink_name, audio_gain,
     [this](unsigned char red, unsigned char green, unsigned char blue)
     {
