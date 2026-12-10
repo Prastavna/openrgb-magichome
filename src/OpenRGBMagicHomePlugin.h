@@ -95,8 +95,10 @@ private:
     QTimer*                     save_timer      = nullptr;
 
     QPointer<QWidget>           widget;
+    QPointer<QWidget>           controls_box;
     bool                        controls_embedded = false;
     bool                        embedding      = false;
+    bool                        unloaded       = false;
     QTimer*                     embed_timer    = nullptr;
     unsigned int                embed_attempts = 0;
 

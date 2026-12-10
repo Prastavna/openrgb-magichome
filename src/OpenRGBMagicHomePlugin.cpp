@@ -332,6 +332,8 @@ void OpenRGBMagicHomePlugin::Load(OpenRGBPluginAPIInterface* plugin_api_ptr)
 
     plugin_api = plugin_api_ptr;
 
+    unloaded = false;
+
     LoadConfiguration();
 
     device = new MagicHomeDevice(host, port, color_order);
@@ -408,6 +410,14 @@ void OpenRGBMagicHomePlugin::Load(OpenRGBPluginAPIInterface* plugin_api_ptr)
     {
         plugin_api->LogEntry(__FILE__, __LINE__, LOG_LEVEL_ERROR,
                              "Magic Home: cannot create virtual controller");
+
+        /*-------------------------------------------------*\
+        | The device starts a worker thread. Release it on  |
+        | a failed load so no thread outlives the failure.  |
+        \*-------------------------------------------------*/
+        delete device;
+        device = nullptr;
+
         return;
     }
 
@@ -527,8 +537,10 @@ QWidget* OpenRGBMagicHomePlugin::BuildControls()
     layout->addWidget(gain_label, 1, 0);
     layout->addWidget(gain_slider, 1, 1);
 
+    QString location = (device != nullptr) ? QString::fromStdString(device->GetLocation()) : QString();
+
     QLabel* info = new QLabel(QString("%1  %2")
-                              .arg(QString::fromStdString(device->GetLocation()))
+                              .arg(location)
                               .arg(QString::fromStdString(color_order)), panel);
 
     info->setTextFormat(Qt::PlainText);
@@ -660,24 +672,20 @@ int OpenRGBMagicHomePlugin::FindDeviceTabIndex(QTabWidget* devices_tab)
     }
 
     /*-----------------------------------------------------*\
-    | Fall back to the first page that is not ours when the  |
-    | tab label cannot be read                              |
+    | Do not guess. If the device page cannot be identified, |
+    | keep the controls in the plugin tab instead of adding  |
+    | them to another vendor's device page.                  |
     \*-----------------------------------------------------*/
-    for(int index = 0; index < devices_tab->count(); index++)
-    {
-        QWidget* page = devices_tab->widget(index);
-
-        if(page != nullptr && (widget == nullptr || !page->isAncestorOf(widget)))
-        {
-            return(index);
-        }
-    }
-
     return(-1);
 }
 
 void OpenRGBMagicHomePlugin::HidePluginTab()
 {
+    if(unloaded)
+    {
+        return;
+    }
+
     QTabWidget* devices_tab = FindDevicesTab();
 
     if(devices_tab == nullptr)
@@ -695,6 +703,11 @@ void OpenRGBMagicHomePlugin::HidePluginTab()
 
 void OpenRGBMagicHomePlugin::ShowPluginTab()
 {
+    if(unloaded)
+    {
+        return;
+    }
+
     QTabWidget* devices_tab = FindDevicesTab();
 
     if(devices_tab == nullptr)
@@ -712,7 +725,7 @@ void OpenRGBMagicHomePlugin::ShowPluginTab()
 
 void OpenRGBMagicHomePlugin::EmbedControls()
 {
-    if(embedding)
+    if(unloaded || embedding)
     {
         return;
     }
@@ -723,7 +736,7 @@ void OpenRGBMagicHomePlugin::EmbedControls()
         controls_embedded = false;
     }
 
-    if(controls_embedded)
+    if(controls_embedded || widget == nullptr)
     {
         return;
     }
@@ -757,6 +770,12 @@ void OpenRGBMagicHomePlugin::EmbedControls()
 
     QWidget* device_page = devices_tab->widget(device_index);
 
+    if(device_page == nullptr)
+    {
+        embedding = false;
+        return;
+    }
+
     /*-----------------------------------------------------*\
     | Build the box detached so it is shown already filled  |
     \*-----------------------------------------------------*/
@@ -772,6 +791,8 @@ void OpenRGBMagicHomePlugin::EmbedControls()
     \*-----------------------------------------------------*/
     widget->show();
 
+    bool placed = false;
+
     QGridLayout* grid = qobject_cast<QGridLayout*>(device_page->layout());
 
     if(grid != nullptr)
@@ -780,10 +801,25 @@ void OpenRGBMagicHomePlugin::EmbedControls()
 
         grid->addWidget(box, row, 0, 1, grid->columnCount());
         grid->setRowStretch(row, 0);
+        placed = true;
     }
     else if(device_page->layout() != nullptr)
     {
         device_page->layout()->addWidget(box);
+        placed = true;
+    }
+
+    if(!placed)
+    {
+        /*-------------------------------------------------*\
+        | No layout to attach to. Drop the box and retry     |
+        | later. Do not remove the placeholder tab.          |
+        \*-------------------------------------------------*/
+        delete box;
+        widget = nullptr;
+
+        embedding = false;
+        return;
     }
 
     if(plugin_index >= 0)
@@ -791,11 +827,15 @@ void OpenRGBMagicHomePlugin::EmbedControls()
         devices_tab->removeTab(plugin_index);
     }
 
+    controls_box      = box;
     controls_embedded = true;
-    embedding = false;
+    embedding         = false;
 
-    plugin_api->LogEntry(__FILE__, __LINE__, LOG_LEVEL_INFO,
-                         "Magic Home: controls embedded in the device page");
+    if(plugin_api != nullptr)
+    {
+        plugin_api->LogEntry(__FILE__, __LINE__, LOG_LEVEL_INFO,
+                             "Magic Home: controls embedded in the device page");
+    }
 }
 
 void OpenRGBMagicHomePlugin::StartAudio()
@@ -888,7 +928,14 @@ void OpenRGBMagicHomePlugin::RunSelfTest()
     device->SetColor(51, 0, 204);
 
     plugin_api->LogEntry(__FILE__, __LINE__, LOG_LEVEL_INFO,
-                         "Magic Home: self test pushed colour 0xCC0033");
+                         "Magic Home: self test pushed colour 0x3300CC");
+
+    /*-----------------------------------------------------*\
+    | The test is one shot. Clear the switch so it does not |
+    | repeat at every start.                                |
+    \*-----------------------------------------------------*/
+    self_test = false;
+    SaveConfiguration();
 }
 
 QWidget* OpenRGBMagicHomePlugin::GetWidget()
@@ -903,6 +950,21 @@ QMenu* OpenRGBMagicHomePlugin::GetTrayMenu()
 
 void OpenRGBMagicHomePlugin::Unload()
 {
+    /*-----------------------------------------------------*\
+    | Refuse every later callback before releasing state.   |
+    \*-----------------------------------------------------*/
+    unloaded = true;
+
+    if(save_timer != nullptr)
+    {
+        save_timer->stop();
+    }
+
+    if(embed_timer != nullptr)
+    {
+        embed_timer->stop();
+    }
+
     StopAudio();
 
     if(device != nullptr)
@@ -919,15 +981,17 @@ void OpenRGBMagicHomePlugin::Unload()
         rgb_controller = nullptr;
     }
 
-    if(widget != nullptr)
+    /*-----------------------------------------------------*\
+    | Remove the group box that owns the embedded controls.  |
+    | A widget that was never embedded stays with the host.  |
+    \*-----------------------------------------------------*/
+    if(controls_box != nullptr)
     {
-        /*-------------------------------------------------*\
-        | OpenRGB owns the widget once it is placed in a    |
-        | tab, so only drop the pointer here.               |
-        \*-------------------------------------------------*/
-        widget = nullptr;
+        delete controls_box;
+        controls_box = nullptr;
     }
 
+    widget = nullptr;
     plugin_api = nullptr;
 }
 
@@ -1053,14 +1117,20 @@ void OpenRGBMagicHomePlugin::ResourceManagerUpdated(unsigned int update_reason)
 {
     (void)update_reason;
 
+    if(unloaded)
+    {
+        return;
+    }
+
     /*-----------------------------------------------------*\
     | A device list rebuild destroys the device page and    |
     | with it the embedded controls. Rebuild them.          |
     \*-----------------------------------------------------*/
-    if(widget == nullptr)
+    if(widget == nullptr && device != nullptr)
     {
         controls_embedded = false;
-        embed_attempts = 0;
+        controls_box      = nullptr;
+        embed_attempts    = 0;
 
         if(embed_timer != nullptr)
         {
