@@ -68,6 +68,7 @@ private:
     void                RunSelfTest();
     void                StartAudio();
     void                StopAudio();
+    void                HandleAudioFailure();
     QWidget*            BuildControls();
     void                EmbedControls();
     void                HidePluginTab();

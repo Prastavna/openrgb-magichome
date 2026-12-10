@@ -12,15 +12,21 @@
 #include "AudioAnalyzer.h"
 
 #include <pulse/error.h>
-#include <pulse/simple.h>
+#include <pulse/pulseaudio.h>
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
-#include <vector>
+#include <cstdint>
 
 static const unsigned int   SAMPLE_RATE     = 48000;
 static const unsigned int   FRAME_SIZE      = 1024;
+
+static_assert(FRAME_SIZE >= 4,              "frame must hold at least two FFT stages");
+static_assert((FRAME_SIZE & (FRAME_SIZE - 1)) == 0, "frame must be a power of two for the FFT");
+static_assert(FRAME_SIZE <= SAMPLE_RATE,    "frame cannot exceed the sample rate");
+
+static const float          GAIN_MIN        = 0.1f;
+static const float          GAIN_MAX        = 5.0f;
 
 /*---------------------------------------------------------*\
 | Pitch window, in Hz. Below and above this range the hue   |
@@ -117,12 +123,85 @@ static void HSVToRGB(float hue, float saturation, float value,
     blue  = (unsigned char)std::clamp((b + offset) * 255.0f, 0.0f, 255.0f);
 }
 
-AudioAnalyzer::AudioAnalyzer(const std::string& source, float gain, ColorSink sink)
+AudioAnalyzer::AudioAnalyzer(const std::string& source, float gain, ColorSink sink, FailureCallback failure)
 {
-    this->source    = source;
-    this->gain      = gain;
-    this->sink      = sink;
-    this->running   = false;
+    this->source        = source;
+    this->gain          = std::clamp(gain, GAIN_MIN, GAIN_MAX);
+    this->sink          = sink;
+    this->failure       = failure;
+    this->running       = false;
+    this->setup_failed  = false;
+    this->frame.assign(FRAME_SIZE, 0.0f);
+
+    mainloop = pa_threaded_mainloop_new();
+
+    if(mainloop == nullptr)
+    {
+        error = "cannot create audio mainloop";
+        return;
+    }
+
+    if(pa_threaded_mainloop_start(mainloop) < 0)
+    {
+        error = "cannot start audio mainloop";
+        pa_threaded_mainloop_free(mainloop);
+        mainloop = nullptr;
+        return;
+    }
+
+    pa_threaded_mainloop_lock(mainloop);
+
+    pa_context* new_context = pa_context_new(pa_threaded_mainloop_get_api(mainloop), "OpenRGB Magic Home");
+
+    if(new_context == nullptr)
+    {
+        error = "cannot create audio context";
+        pa_threaded_mainloop_unlock(mainloop);
+        Cleanup();
+        return;
+    }
+
+    context = new_context;
+
+    pa_context_set_state_callback(context, &AudioAnalyzer::ContextStateCallback, this);
+
+    if(pa_context_connect(context, nullptr, PA_CONTEXT_NOFLAGS, nullptr) < 0)
+    {
+        error = std::string("cannot connect to audio server: ") + pa_strerror(pa_context_errno(context));
+        pa_threaded_mainloop_unlock(mainloop);
+        Cleanup();
+        return;
+    }
+
+    while(!setup_failed)
+    {
+        pa_context_state_t state = pa_context_get_state(context);
+
+        if(state == PA_CONTEXT_READY)
+        {
+            break;
+        }
+
+        if(state == PA_CONTEXT_FAILED || state == PA_CONTEXT_TERMINATED)
+        {
+            setup_failed = true;
+            break;
+        }
+
+        pa_threaded_mainloop_wait(mainloop);
+    }
+
+    if(setup_failed)
+    {
+        if(error.empty())
+        {
+            error = std::string("audio server unavailable: ") + pa_strerror(pa_context_errno(context));
+        }
+
+        pa_threaded_mainloop_unlock(mainloop);
+        Cleanup();
+        return;
+    }
 
     pa_sample_spec spec;
 
@@ -130,54 +209,254 @@ AudioAnalyzer::AudioAnalyzer(const std::string& source, float gain, ColorSink si
     spec.rate       = SAMPLE_RATE;
     spec.channels   = 1;
 
-    pa_simple* stream = nullptr;
-    int        pulse_error = 0;
-
-    stream = pa_simple_new(nullptr, "OpenRGB Magic Home", PA_STREAM_RECORD, source.c_str(),
-                           "audio reactivity", &spec, nullptr, nullptr, &pulse_error);
+    stream = pa_stream_new(context, "audio reactivity", &spec, nullptr);
 
     if(stream == nullptr)
     {
-        error = std::string("cannot open audio device: ") + pa_strerror(pulse_error);
+        error = std::string("cannot create audio stream: ") + pa_strerror(pa_context_errno(context));
+        pa_threaded_mainloop_unlock(mainloop);
+        Cleanup();
         return;
     }
 
-    /*-----------------------------------------------------*\
-    | Hand the stream to the worker through a small capture |
-    | so the constructor stays simple.                      |
-    \*-----------------------------------------------------*/
-    running = true;
+    pa_stream_set_state_callback(stream, &AudioAnalyzer::StreamStateCallback, this);
+    pa_stream_set_read_callback(stream, &AudioAnalyzer::StreamReadCallback, this);
 
-    thread = std::thread([this, stream]()
+    pa_buffer_attr attributes;
+
+    attributes.maxlength = (std::uint32_t)-1;
+    attributes.tlength   = (std::uint32_t)-1;
+    attributes.prebuf    = (std::uint32_t)-1;
+    attributes.minreq    = (std::uint32_t)-1;
+    attributes.fragsize  = (std::uint32_t)(FRAME_SIZE * sizeof(float));
+
+    if(pa_stream_connect_record(stream, source.c_str(), &attributes, PA_STREAM_ADJUST_LATENCY) < 0)
     {
-        std::vector<float> samples(FRAME_SIZE, 0.0f);
-        int read_error = 0;
+        error = std::string("cannot open audio device: ") + pa_strerror(pa_context_errno(context));
+        pa_threaded_mainloop_unlock(mainloop);
+        Cleanup();
+        return;
+    }
 
-        while(running)
+    while(!setup_failed)
+    {
+        pa_stream_state_t state = pa_stream_get_state(stream);
+
+        if(state == PA_STREAM_READY)
         {
-            if(pa_simple_read(stream, samples.data(), samples.size() * sizeof(float), &read_error) < 0)
-            {
-                std::lock_guard<std::mutex> lock(error_mutex);
-                error   = std::string("audio read failed: ") + pa_strerror(read_error);
-                running = false;
-                break;
-            }
-
-            Process(samples.data());
+            break;
         }
 
-        pa_simple_free(stream);
-    });
+        if(state == PA_STREAM_FAILED || state == PA_STREAM_TERMINATED)
+        {
+            setup_failed = true;
+            break;
+        }
+
+        pa_threaded_mainloop_wait(mainloop);
+    }
+
+    if(setup_failed || pa_stream_get_state(stream) != PA_STREAM_READY)
+    {
+        if(error.empty())
+        {
+            error = std::string("cannot open audio device: ") + pa_strerror(pa_context_errno(context));
+        }
+
+        pa_threaded_mainloop_unlock(mainloop);
+        Cleanup();
+        return;
+    }
+
+    running = true;
+
+    pa_threaded_mainloop_unlock(mainloop);
 }
 
 AudioAnalyzer::~AudioAnalyzer()
 {
+    Cleanup();
+}
+
+void AudioAnalyzer::ContextStateCallback(pa_context* context, void* userdata)
+{
+    AudioAnalyzer* analyzer = (AudioAnalyzer*)userdata;
+
+    if(analyzer == nullptr)
+    {
+        return;
+    }
+
+    pa_context_state_t state = pa_context_get_state(context);
+
+    if(state == PA_CONTEXT_READY)
+    {
+        pa_threaded_mainloop_signal(analyzer->mainloop, 0);
+    }
+    else if(state == PA_CONTEXT_FAILED || state == PA_CONTEXT_TERMINATED)
+    {
+        analyzer->setup_failed = true;
+
+        {
+            std::lock_guard<std::mutex> lock(analyzer->error_mutex);
+
+            if(analyzer->error.empty())
+            {
+                analyzer->error = std::string("audio server unavailable: ") + pa_strerror(pa_context_errno(context));
+            }
+        }
+
+        pa_threaded_mainloop_signal(analyzer->mainloop, 0);
+    }
+}
+
+void AudioAnalyzer::StreamStateCallback(pa_stream* stream, void* userdata)
+{
+    AudioAnalyzer* analyzer = (AudioAnalyzer*)userdata;
+
+    if(analyzer == nullptr)
+    {
+        return;
+    }
+
+    pa_stream_state_t state = pa_stream_get_state(stream);
+
+    if(state == PA_STREAM_READY)
+    {
+        pa_threaded_mainloop_signal(analyzer->mainloop, 0);
+    }
+    else if(state == PA_STREAM_FAILED)
+    {
+        analyzer->setup_failed = true;
+
+        {
+            std::lock_guard<std::mutex> lock(analyzer->error_mutex);
+
+            if(analyzer->error.empty())
+            {
+                analyzer->error = std::string("audio read failed: ") + pa_strerror(pa_context_errno(pa_stream_get_context(stream)));
+            }
+        }
+
+        pa_threaded_mainloop_signal(analyzer->mainloop, 0);
+
+        analyzer->Fail(analyzer->GetError());
+    }
+}
+
+void AudioAnalyzer::StreamReadCallback(pa_stream* stream, std::size_t length, void* userdata)
+{
+    (void)length;
+
+    AudioAnalyzer* analyzer = (AudioAnalyzer*)userdata;
+
+    if(analyzer == nullptr)
+    {
+        return;
+    }
+
+    while(pa_stream_readable_size(stream) > 0)
+    {
+        const void* data    = nullptr;
+        std::size_t bytes   = 0;
+
+        if(pa_stream_peek(stream, &data, &bytes) < 0)
+        {
+            analyzer->Fail(std::string("audio read failed: ") + pa_strerror(pa_context_errno(pa_stream_get_context(stream))));
+            return;
+        }
+
+        if(data == nullptr || bytes == 0)
+        {
+            /*---------------------------------------------*\
+            | A hole in the stream. Drop it and continue.   |
+            \*---------------------------------------------*/
+            pa_stream_drop(stream);
+            continue;
+        }
+
+        const float* samples = (const float*)data;
+        std::size_t  count   = bytes / sizeof(float);
+
+        for(std::size_t index = 0; index < count; index++)
+        {
+            analyzer->frame[analyzer->frame_fill++] = samples[index];
+
+            if(analyzer->frame_fill == FRAME_SIZE)
+            {
+                analyzer->Process(analyzer->frame.data());
+                analyzer->frame_fill = 0;
+            }
+        }
+
+        pa_stream_drop(stream);
+    }
+}
+
+void AudioAnalyzer::Fail(const std::string& message)
+{
+    {
+        std::lock_guard<std::mutex> lock(error_mutex);
+
+        if(error.empty())
+        {
+            error = message;
+        }
+    }
+
+    bool was_running = running.exchange(false);
+
+    if(mainloop != nullptr)
+    {
+        pa_threaded_mainloop_signal(mainloop, 0);
+    }
+
+    if(was_running && failure)
+    {
+        failure();
+    }
+}
+
+void AudioAnalyzer::Cleanup()
+{
     running = false;
 
-    if(thread.joinable())
+    if(mainloop == nullptr)
     {
-        thread.join();
+        return;
     }
+
+    pa_threaded_mainloop_lock(mainloop);
+
+    if(stream != nullptr)
+    {
+        pa_stream_set_read_callback(stream, nullptr, nullptr);
+        pa_stream_set_state_callback(stream, nullptr, nullptr);
+        pa_stream_disconnect(stream);
+        pa_stream_unref(stream);
+        stream = nullptr;
+    }
+
+    if(context != nullptr)
+    {
+        pa_context_set_state_callback(context, nullptr, nullptr);
+        pa_context_disconnect(context);
+        pa_context_unref(context);
+        context = nullptr;
+    }
+
+    pa_threaded_mainloop_unlock(mainloop);
+
+    /*-----------------------------------------------------*\
+    | The mainloop thread polls instead of blocking in a     |
+    | read, so this stop returns promptly even when the      |
+    | source is suspended.                                   |
+    \*-----------------------------------------------------*/
+    pa_threaded_mainloop_stop(mainloop);
+    pa_threaded_mainloop_free(mainloop);
+
+    mainloop    = nullptr;
+    frame_fill  = 0;
 }
 
 bool AudioAnalyzer::IsRunning()
@@ -187,7 +466,7 @@ bool AudioAnalyzer::IsRunning()
 
 void AudioAnalyzer::SetGain(float new_gain)
 {
-    gain = new_gain;
+    gain = std::clamp(new_gain, GAIN_MIN, GAIN_MAX);
 }
 
 std::string AudioAnalyzer::GetError()
@@ -214,6 +493,17 @@ void AudioAnalyzer::Process(const float* samples)
 
     float level = (dbfs - LEVEL_FLOOR_DB) / (LEVEL_CEIL_DB - LEVEL_FLOOR_DB);
     level = std::clamp(level, 0.0f, 1.0f) * gain.load();
+
+    if(!std::isfinite(level))
+    {
+        /*-------------------------------------------------*\
+        | Discard a non-finite frame. Otherwise one frame   |
+        | would poison the smoothed level for ever.         |
+        \*-------------------------------------------------*/
+        level       = 0.0f;
+        smooth_level = 0.0f;
+    }
+
     level = std::clamp(level, 0.0f, 1.0f);
 
     /*-----------------------------------------------------*\

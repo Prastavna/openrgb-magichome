@@ -14,7 +14,7 @@ find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets)
 find_package(Threads REQUIRED)
 find_package(PkgConfig REQUIRED)
 
-pkg_check_modules(PULSE_SIMPLE REQUIRED IMPORTED_TARGET libpulse-simple)
+pkg_check_modules(PULSE REQUIRED IMPORTED_TARGET libpulse)
 
 add_library(OpenRGBMagicHomePlugin MODULE
     src/OpenRGBMagicHomePlugin.cpp
@@ -35,7 +35,7 @@ target_link_libraries(OpenRGBMagicHomePlugin PRIVATE
     Qt6::Gui
     Qt6::Widgets
     Threads::Threads
-    PkgConfig::PULSE_SIMPLE
+    PkgConfig::PULSE
 )
 
 # OpenRGB loads plugins by file name, no "lib" prefix wanted.

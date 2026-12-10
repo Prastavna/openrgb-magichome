@@ -16,6 +16,7 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMetaObject>
 #include <QPointer>
 #include <QSlider>
 #include <QTabBar>
@@ -806,7 +807,8 @@ void OpenRGBMagicHomePlugin::StartAudio()
 
     std::string sink_name = (audio_source == "mic") ? "@DEFAULT_SOURCE@" : "@DEFAULT_MONITOR@";
 
-    analyzer = new AudioAnalyzer(sink_name, audio_gain, [this](unsigned char red, unsigned char green, unsigned char blue)
+    analyzer = new AudioAnalyzer(sink_name, audio_gain,
+    [this](unsigned char red, unsigned char green, unsigned char blue)
     {
         if(device != nullptr)
         {
@@ -816,6 +818,14 @@ void OpenRGBMagicHomePlugin::StartAudio()
                              (unsigned char)(green * brightness / 100),
                              (unsigned char)(blue * brightness / 100));
         }
+    },
+    [this]()
+    {
+        /*-------------------------------------------------*\
+        | Called on the audio thread. Hand the cleanup to   |
+        | the GUI thread.                                   |
+        \*-------------------------------------------------*/
+        QMetaObject::invokeMethod(this, [this]() { HandleAudioFailure(); }, Qt::QueuedConnection);
     });
 
     if(analyzer->IsRunning())
@@ -826,11 +836,30 @@ void OpenRGBMagicHomePlugin::StartAudio()
     else
     {
         plugin_api->LogEntry(__FILE__, __LINE__, LOG_LEVEL_WARNING,
-                             "Magic Home: audio reactivity unavailable: %s", analyzer->GetError().c_str());
+                             "Magic Home: audio reactivity unavailable: %s", SanitizeForLog(analyzer->GetError()).c_str());
 
         delete analyzer;
         analyzer = nullptr;
     }
+}
+
+void OpenRGBMagicHomePlugin::HandleAudioFailure()
+{
+    if(analyzer == nullptr || analyzer->IsRunning())
+    {
+        return;
+    }
+
+    plugin_api->LogEntry(__FILE__, __LINE__, LOG_LEVEL_WARNING,
+                         "Magic Home: audio reactivity stopped: %s", SanitizeForLog(analyzer->GetError()).c_str());
+
+    StopAudio();
+
+    /*-----------------------------------------------------*\
+    | Return the light to the OpenRGB colour after the      |
+    | audio worker has stopped owning it.                   |
+    \*-----------------------------------------------------*/
+    PushColor();
 }
 
 void OpenRGBMagicHomePlugin::StopAudio()
