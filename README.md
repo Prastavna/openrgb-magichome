@@ -3,9 +3,9 @@
 Adds Zengge / Magic Home Wi-Fi LED controllers to OpenRGB as a virtual device.
 
 These are the controllers sold under the Magic Home, MagicHome Pro, Flux LED and
-SurpLife apps. They listen on TCP port 5577 and speak a small 9 byte protocol.
-OpenRGB has no driver for them, so the device never appears in the device list
-without this plugin.
+SurpLife apps. They listen on TCP port 5577 and use fixed 3 byte and 7 byte
+packets. OpenRGB has no driver for them, so the device never appears in the
+device list without this plugin.
 
 <p align="center">
   <img src="docs/screenshot.png" alt="Magic Home RGB device page in OpenRGB" width="900">
@@ -26,12 +26,14 @@ OpenRGB uses. For the Flatpak package that is the Qt version in
 
 ```
 flatpak install flathub org.kde.Sdk//6.10
-flatpak run --command=bash --filesystem=home org.kde.Sdk//6.10 -lc \
-  'cd "$PWD" && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && ninja -C build'
+flatpak run --command=bash --filesystem="$PWD" org.kde.Sdk//6.10 -lc \
+  'cd "$1" && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && ninja -C build' \
+  _ "$PWD"
 ```
 
 For a distribution package of OpenRGB, install its Qt development package and
-run the same CMake commands on the host.
+the PulseAudio development package, then run the same CMake commands on the
+host.
 
 ## Install
 
@@ -70,8 +72,7 @@ swap the first two letters.
 
 Set `"selftest": true` to run a one-shot diagnostic on the next start. After
 three seconds the plugin pushes a fixed colour through the same code path the
-user interface uses and writes the result to the OpenRGB log. Set it back to
-`false` afterwards.
+user interface uses, writes the result to the OpenRGB log, and clears the flag.
 
 ## Audio reactivity
 
@@ -89,6 +90,10 @@ set in the configuration file:
 `source` is `system` for the default output monitor, or `mic` for the
 microphone. `gain` is the sensitivity, 0.1 to 5.0. The slider in the device
 page changes it live.
+
+Audio is captured locally and is never recorded or stored. The plugin sends
+only the derived colour to the controller, in cleartext on the LAN, like every
+other colour command.
 
 The Flatpak build needs access to the audio server. Grant it once:
 

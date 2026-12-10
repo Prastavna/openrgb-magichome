@@ -2,7 +2,7 @@
 | MagicHomeDevice.h                                         |
 |                                                           |
 |   TCP client for Zengge / Magic Home LED controllers.     |
-|   Protocol: 9 byte packets on TCP port 5577.              |
+|   Protocol: 3 byte and 7 byte packets on TCP port 5577.    |
 |                                                           |
 |   This file is part of the OpenRGB Magic Home Plugin      |
 |   SPDX-License-Identifier: GPL-2.0-or-later               |
