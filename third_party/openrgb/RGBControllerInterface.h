@@ -12,6 +12,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -276,15 +277,23 @@ public:
     {
         this->height        = height;
         this->width         = width;
-        this->map.resize(height * width);
+
+        /*-------------------------------------------------*\
+        | Local patch: widen before the multiplication so    |
+        | the size cannot overflow a 32-bit unsigned int     |
+        | (CWE-190). See third_party/README.md.              |
+        \*-------------------------------------------------*/
+        std::size_t count   = static_cast<std::size_t>(height) * static_cast<std::size_t>(width);
+
+        this->map.resize(count);
 
         if(map != NULL)
         {
-            memcpy(this->map.data(), map, (height * width * sizeof(unsigned int)));
+            memcpy(this->map.data(), map, count * sizeof(unsigned int));
         }
         else
         {
-            memset(this->map.data(), 0, (height * width * sizeof(unsigned int)));
+            memset(this->map.data(), 0, count * sizeof(unsigned int));
         }
     }
 };
