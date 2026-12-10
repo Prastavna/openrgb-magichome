@@ -229,6 +229,27 @@ void OpenRGBMagicHomePlugin::LoadConfiguration()
         audio_source    = new_audio_source;
         audio_gain      = new_audio_gain;
     }
+    catch(const nlohmann::json::parse_error& error)
+    {
+        plugin_api->LogEntry(__FILE__, __LINE__, LOG_LEVEL_ERROR,
+                             "Magic Home: cannot read configuration: %s",
+                             SanitizeForLog(error.what()).c_str());
+
+        /*-------------------------------------------------*\
+        | Keep the unreadable file for the user, then build  |
+        | a working configuration from the defaults.         |
+        \*-------------------------------------------------*/
+        std::error_code rename_error;
+        filesystem::path bad_path = config_path;
+        bad_path += ".bad";
+
+        filesystem::rename(config_path, bad_path, rename_error);
+
+        if(!rename_error)
+        {
+            SaveDefaultConfiguration();
+        }
+    }
     catch(const std::exception& error)
     {
         plugin_api->LogEntry(__FILE__, __LINE__, LOG_LEVEL_ERROR,
@@ -852,7 +873,7 @@ void OpenRGBMagicHomePlugin::StartAudio()
     {
         if(device != nullptr)
         {
-            unsigned int brightness = GetBrightnessPercent();
+            unsigned int brightness = cached_brightness.load();
 
             device->SetColor((unsigned char)(red * brightness / 100),
                              (unsigned char)(green * brightness / 100),
@@ -1030,6 +1051,14 @@ void OpenRGBMagicHomePlugin::PushColor()
     }
 
     /*-----------------------------------------------------*\
+    | Read the host controller on the GUI thread and publish |
+    | the result for the audio thread.                       |
+    \*-----------------------------------------------------*/
+    unsigned int brightness = GetBrightnessPercent();
+
+    cached_brightness = brightness;
+
+    /*-----------------------------------------------------*\
     | While audio reactivity runs it owns the light, so the |
     | colour from the user interface is ignored.            |
     \*-----------------------------------------------------*/
@@ -1039,8 +1068,6 @@ void OpenRGBMagicHomePlugin::PushColor()
     }
 
     RGBColor colour = rgb_controller->GetColor(0);
-
-    unsigned int brightness = GetBrightnessPercent();
 
     device->SetColor((unsigned char)((colour & 0xFF) * brightness / 100),
                      (unsigned char)(((colour >> 8) & 0xFF) * brightness / 100),

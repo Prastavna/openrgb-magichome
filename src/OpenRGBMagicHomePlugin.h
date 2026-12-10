@@ -16,6 +16,7 @@
 #include <QWidget>
 #include <QtPlugin>
 
+#include <atomic>
 #include <string>
 
 #include "AudioAnalyzer.h"
@@ -89,6 +90,12 @@ private:
     bool                        audio_enabled   = false;
     std::string                 audio_source    = "system";
     float                       audio_gain      = 1.0f;
+
+    /*-----------------------------------------------------*\
+    | Brightness snapshot for the audio thread. Only the     |
+    | GUI thread writes it.                                  |
+    \*-----------------------------------------------------*/
+    std::atomic<unsigned int>   cached_brightness { 100 };
 
     QCheckBox*                  audio_check     = nullptr;
     QComboBox*                  audio_combo     = nullptr;

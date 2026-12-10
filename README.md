@@ -65,6 +65,10 @@ configuration directory:
 Change `host` if the router gives the controller another address. Give the
 controller a DHCP reservation to keep the address stable.
 
+The plugin sends colour packets to this address without authentication. Use a
+controller on your own network. A malformed configuration file is kept next to
+the original with a `.bad` suffix, and the plugin starts from the defaults.
+
 `color_order` is the channel order of the controller wiring. Use `RGB` for the
 standard Zengge firmware. Many cheap units drive the first data byte to the
 green channel; for those use `GRB`. If red shows as green, or green as red,
