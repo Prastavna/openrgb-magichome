@@ -23,7 +23,11 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <fstream>
+#include <system_error>
 
 /*---------------------------------------------------------*\
 | LogManager level values, duplicated here so the plugin    |
@@ -37,6 +41,30 @@ static const unsigned int LOG_LEVEL_INFO    = 3;
 #define PLUGIN_VERSION      "1.0.0"
 #define PLUGIN_DESCRIPTION  "Zengge / Magic Home Wi-Fi RGB controller (TCP 5577)"
 #define CONFIG_FILENAME     "magichome.json"
+
+static const float AUDIO_GAIN_MIN = 0.1f;
+static const float AUDIO_GAIN_MAX = 5.0f;
+
+/*---------------------------------------------------------*\
+| Config values reach the log as %s. Strip control bytes so  |
+| a crafted value cannot forge extra log lines.              |
+\*---------------------------------------------------------*/
+static std::string SanitizeForLog(const std::string& value)
+{
+    std::string clean = value;
+
+    for(char& character : clean)
+    {
+        unsigned char byte = (unsigned char)character;
+
+        if(byte < 0x20 || byte == 0x7F)
+        {
+            character = '?';
+        }
+    }
+
+    return(clean);
+}
 
 OpenRGBMagicHomePlugin::OpenRGBMagicHomePlugin()
 {
@@ -87,6 +115,19 @@ void OpenRGBMagicHomePlugin::LoadConfiguration()
 
     try
     {
+        /*-------------------------------------------------*\
+        | An empty file is the result of an interrupted     |
+        | write. Treat it as missing and rebuild it.        |
+        \*-------------------------------------------------*/
+        std::error_code size_error;
+        std::uintmax_t size = filesystem::file_size(config_path, size_error);
+
+        if(!size_error && size == 0)
+        {
+            SaveDefaultConfiguration();
+            return;
+        }
+
         std::ifstream stream(config_path.string());
 
         if(!stream.is_open())
@@ -97,24 +138,49 @@ void OpenRGBMagicHomePlugin::LoadConfiguration()
         nlohmann::json config;
         stream >> config;
 
+        /*-------------------------------------------------*\
+        | Read into locals and commit only after every field |
+        | is validated, so a bad field cannot leave a half  |
+        | applied configuration.                            |
+        \*-------------------------------------------------*/
+        std::string     new_host        = host;
+        unsigned short  new_port        = port;
+        bool            new_self_test   = self_test;
+        std::string     new_color_order = color_order;
+
+        bool            new_audio_enabled   = audio_enabled;
+        std::string     new_audio_source    = audio_source;
+        float           new_audio_gain      = audio_gain;
+
         if(config.contains("host") && config["host"].is_string())
         {
-            host = config["host"].get<std::string>();
+            new_host = config["host"].get<std::string>();
         }
 
         if(config.contains("port") && config["port"].is_number_unsigned())
         {
-            port = (unsigned short)config["port"].get<unsigned int>();
+            std::uint64_t value = config["port"].get<std::uint64_t>();
+
+            if(value >= 1 && value <= 65535)
+            {
+                new_port = (unsigned short)value;
+            }
+            else
+            {
+                plugin_api->LogEntry(__FILE__, __LINE__, LOG_LEVEL_WARNING,
+                                     "Magic Home: port %llu out of range, using %u",
+                                     (unsigned long long)value, (unsigned int)new_port);
+            }
         }
 
         if(config.contains("selftest") && config["selftest"].is_boolean())
         {
-            self_test = config["selftest"].get<bool>();
+            new_self_test = config["selftest"].get<bool>();
         }
 
         if(config.contains("color_order") && config["color_order"].is_string())
         {
-            color_order = config["color_order"].get<std::string>();
+            new_color_order = config["color_order"].get<std::string>();
         }
 
         if(config.contains("audio") && config["audio"].is_object())
@@ -123,24 +189,50 @@ void OpenRGBMagicHomePlugin::LoadConfiguration()
 
             if(audio.contains("enabled") && audio["enabled"].is_boolean())
             {
-                audio_enabled = audio["enabled"].get<bool>();
+                new_audio_enabled = audio["enabled"].get<bool>();
             }
 
             if(audio.contains("source") && audio["source"].is_string())
             {
-                audio_source = audio["source"].get<std::string>();
+                std::string source = audio["source"].get<std::string>();
+
+                if(source == "mic" || source == "system")
+                {
+                    new_audio_source = source;
+                }
+                else
+                {
+                    plugin_api->LogEntry(__FILE__, __LINE__, LOG_LEVEL_WARNING,
+                                         "Magic Home: unknown audio source %s, using system",
+                                         SanitizeForLog(source).c_str());
+                }
             }
 
             if(audio.contains("gain") && audio["gain"].is_number())
             {
-                audio_gain = audio["gain"].get<float>();
+                double gain = audio["gain"].get<double>();
+
+                if(std::isfinite(gain))
+                {
+                    new_audio_gain = (float)std::clamp(gain, (double)AUDIO_GAIN_MIN, (double)AUDIO_GAIN_MAX);
+                }
             }
         }
+
+        host            = new_host;
+        port            = new_port;
+        self_test       = new_self_test;
+        color_order     = new_color_order;
+
+        audio_enabled   = new_audio_enabled;
+        audio_source    = new_audio_source;
+        audio_gain      = new_audio_gain;
     }
     catch(const std::exception& error)
     {
         plugin_api->LogEntry(__FILE__, __LINE__, LOG_LEVEL_ERROR,
-                             "Magic Home: cannot read configuration: %s", error.what());
+                             "Magic Home: cannot read configuration: %s",
+                             SanitizeForLog(error.what()).c_str());
     }
 }
 
@@ -152,6 +244,7 @@ void OpenRGBMagicHomePlugin::SaveConfiguration()
     }
 
     filesystem::path config_path = plugin_api->GetConfigurationDirectory() / CONFIG_FILENAME;
+    filesystem::path temp_path   = plugin_api->GetConfigurationDirectory() / (std::string(CONFIG_FILENAME) + ".tmp");
 
     try
     {
@@ -167,13 +260,60 @@ void OpenRGBMagicHomePlugin::SaveConfiguration()
         config["audio"]["source"]   = audio_source;
         config["audio"]["gain"]     = audio_gain;
 
-        std::ofstream stream(config_path.string());
-        stream << config.dump(4) << std::endl;
+        /*-------------------------------------------------*\
+        | Write a temporary file, verify it, then rename it |
+        | over the configuration. A failed or interrupted   |
+        | write cannot truncate the previous file.          |
+        \*-------------------------------------------------*/
+        {
+            std::ofstream stream(temp_path.string(), std::ios::out | std::ios::trunc);
+
+            if(!stream.is_open())
+            {
+                plugin_api->LogEntry(__FILE__, __LINE__, LOG_LEVEL_WARNING,
+                                     "Magic Home: cannot open configuration for writing");
+
+                return;
+            }
+
+            stream << config.dump(4) << std::endl;
+            stream.flush();
+
+            if(!stream.good())
+            {
+                stream.close();
+
+                std::error_code remove_error;
+                filesystem::remove(temp_path, remove_error);
+
+                plugin_api->LogEntry(__FILE__, __LINE__, LOG_LEVEL_WARNING,
+                                     "Magic Home: cannot write configuration");
+
+                return;
+            }
+        }
+
+        std::error_code rename_error;
+        filesystem::rename(temp_path, config_path, rename_error);
+
+        if(rename_error)
+        {
+            std::error_code remove_error;
+            filesystem::remove(temp_path, remove_error);
+
+            plugin_api->LogEntry(__FILE__, __LINE__, LOG_LEVEL_WARNING,
+                                 "Magic Home: cannot replace configuration: %s",
+                                 rename_error.message().c_str());
+        }
     }
     catch(const std::exception& error)
     {
+        std::error_code remove_error;
+        filesystem::remove(temp_path, remove_error);
+
         plugin_api->LogEntry(__FILE__, __LINE__, LOG_LEVEL_WARNING,
-                             "Magic Home: cannot write configuration: %s", error.what());
+                             "Magic Home: cannot write configuration: %s",
+                             SanitizeForLog(error.what()).c_str());
     }
 }
 
@@ -276,11 +416,14 @@ void OpenRGBMagicHomePlugin::Load(OpenRGBPluginAPIInterface* plugin_api_ptr)
     {
         plugin_api->LogEntry(__FILE__, __LINE__, LOG_LEVEL_WARNING,
                              "Magic Home: invalid color_order, using RGB");
+
+        color_order = "RGB";
     }
 
     plugin_api->LogEntry(__FILE__, __LINE__, LOG_LEVEL_INFO,
                          "Magic Home: registered virtual device at %s, color order %s",
-                         device->GetLocation().c_str(), color_order.c_str());
+                         SanitizeForLog(device->GetLocation()).c_str(),
+                         SanitizeForLog(color_order).c_str());
 
     save_timer = new QTimer(this);
     save_timer->setSingleShot(true);
@@ -387,6 +530,7 @@ QWidget* OpenRGBMagicHomePlugin::BuildControls()
                               .arg(QString::fromStdString(device->GetLocation()))
                               .arg(QString::fromStdString(color_order)), panel);
 
+    info->setTextFormat(Qt::PlainText);
     info->setEnabled(false);
 
     layout->addWidget(info, 2, 0, 1, 2);
